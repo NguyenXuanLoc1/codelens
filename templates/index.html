@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CodeLens — AI Quality Analyzer</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --card: #1a1a26;
+    --border: #2a2a3f;
+    --accent: #7c6dfa;
+    --accent2: #fa6d9a;
+    --accent3: #6dfabc;
+    --text: #e8e8f0;
+    --muted: #6b6b8a;
+    --A: #6dfabc; --B: #7c6dfa; --C: #facc15; --D: #fa956d; --F: #fa6d6d;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text); font-family:'Syne',sans-serif; min-height:100vh; overflow-x:hidden; }
+
+  /* Background grid */
+  body::before {
+    content:''; position:fixed; inset:0;
+    background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px; opacity:0.3; pointer-events:none; z-index:0;
+  }
+
+  .container { max-width:1200px; margin:0 auto; padding:2rem; position:relative; z-index:1; }
+
+  /* Header */
+  header { text-align:center; padding:4rem 0 3rem; }
+  .logo { font-size:.75rem; letter-spacing:.3em; color:var(--accent); text-transform:uppercase; margin-bottom:1rem; font-family:'Space Mono',monospace; }
+  h1 { font-size:clamp(2.5rem,6vw,4.5rem); font-weight:800; line-height:1.05;
+    background: linear-gradient(135deg, var(--text) 0%, var(--accent) 50%, var(--accent2) 100%);
+    -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }
+  .subtitle { color:var(--muted); margin-top:1rem; font-size:1rem; font-family:'Space Mono',monospace; }
+
+  /* Upload zone */
+  .upload-zone {
+    border: 2px dashed var(--border); border-radius:16px; padding:3rem 2rem;
+    text-align:center; cursor:pointer; transition:all .3s; margin:2rem 0;
+    background:var(--surface); position:relative; overflow:hidden;
+  }
+  .upload-zone::before {
+    content:''; position:absolute; inset:0;
+    background: radial-gradient(ellipse at 50% 0%, rgba(124,109,250,.1) 0%, transparent 60%);
+    pointer-events:none;
+  }
+  .upload-zone:hover, .upload-zone.dragover { border-color:var(--accent); background:#14141f; }
+  .upload-zone.dragover { transform:scale(1.01); }
+  .upload-icon { font-size:3rem; margin-bottom:1rem; display:block; }
+  .upload-zone h3 { font-size:1.25rem; font-weight:600; margin-bottom:.5rem; }
+  .upload-zone p { color:var(--muted); font-family:'Space Mono',monospace; font-size:.8rem; }
+  #fileInput { display:none; }
+
+  .btn {
+    display:inline-flex; align-items:center; gap:.5rem;
+    padding:.75rem 2rem; border-radius:8px; border:none; cursor:pointer;
+    font-family:'Syne',sans-serif; font-weight:600; font-size:.95rem;
+    transition:all .2s; text-decoration:none;
+  }
+  .btn-primary { background:var(--accent); color:#fff; }
+  .btn-primary:hover { background:#6a5ce8; transform:translateY(-1px); box-shadow:0 8px 24px rgba(124,109,250,.3); }
+  .btn-outline { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  .btn-outline:hover { background:rgba(124,109,250,.1); }
+
+  .file-list { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:1rem; justify-content:center; }
+  .file-tag {
+    background:var(--card); border:1px solid var(--border); border-radius:6px;
+    padding:.3rem .75rem; font-family:'Space Mono',monospace; font-size:.75rem; color:var(--accent3);
+  }
+
+  /* Loading */
+  #loading { display:none; text-align:center; padding:3rem; }
+  .spinner { width:48px; height:48px; border:3px solid var(--border); border-top-color:var(--accent);
+    border-radius:50%; animation:spin 1s linear infinite; margin:0 auto 1rem; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  /* Results */
+  #results { display:none; }
+  .section-title {
+    font-size:.7rem; letter-spacing:.25em; color:var(--accent); text-transform:uppercase;
+    font-family:'Space Mono',monospace; margin-bottom:1.5rem; display:flex; align-items:center; gap:.75rem;
+  }
+  .section-title::after { content:''; flex:1; height:1px; background:var(--border); }
+
+  /* Summary cards */
+  .cards-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:1rem; margin-bottom:2.5rem; }
+  .card {
+    background:var(--card); border:1px solid var(--border); border-radius:12px;
+    padding:1.25rem; position:relative; overflow:hidden; transition:border-color .2s;
+  }
+  .card:hover { border-color:var(--accent); }
+  .card::before { content:''; position:absolute; top:0; left:0; right:0; height:2px; }
+  .card.accent1::before { background:var(--accent); }
+  .card.accent2::before { background:var(--accent2); }
+  .card.accent3::before { background:var(--accent3); }
+  .card.accent4::before { background:#facc15; }
+  .card-label { font-size:.7rem; letter-spacing:.1em; color:var(--muted); text-transform:uppercase; font-family:'Space Mono',monospace; margin-bottom:.5rem; }
+  .card-value { font-size:2rem; font-weight:800; line-height:1; }
+  .card-sub { font-size:.75rem; color:var(--muted); margin-top:.3rem; font-family:'Space Mono',monospace; }
+  .grade-badge { display:inline-block; padding:.2rem .6rem; border-radius:4px; font-weight:700; font-size:1rem; margin-left:.5rem; }
+
+  /* Charts */
+  .charts-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:1.5rem; margin-bottom:2.5rem; }
+  .chart-card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:1.5rem; }
+  .chart-card h4 { font-size:.8rem; letter-spacing:.1em; color:var(--muted); text-transform:uppercase; font-family:'Space Mono',monospace; margin-bottom:1rem; }
+  .chart-card canvas { max-height:240px; }
+
+  /* Table */
+  .table-wrap { overflow-x:auto; margin-bottom:2.5rem; }
+  table { width:100%; border-collapse:collapse; }
+  th { background:var(--surface); padding:.75rem 1rem; text-align:left; font-size:.7rem; letter-spacing:.1em; color:var(--muted); text-transform:uppercase; font-family:'Space Mono',monospace; border-bottom:1px solid var(--border); }
+  td { padding:.75rem 1rem; border-bottom:1px solid rgba(42,42,63,.5); font-family:'Space Mono',monospace; font-size:.82rem; }
+  tr:hover td { background:rgba(124,109,250,.04); }
+  .grade { font-weight:700; }
+  .grade-A { color:var(--A); } .grade-B { color:var(--B); } .grade-C { color:var(--C); } .grade-D { color:var(--D); } .grade-F { color:var(--F); }
+
+  /* Suggestions */
+  .suggestions-list { display:flex; flex-direction:column; gap:.75rem; margin-bottom:2.5rem; }
+  .suggestion-card {
+    background:var(--card); border:1px solid var(--border); border-radius:10px;
+    padding:1rem 1.25rem; display:grid; grid-template-columns:auto 1fr 1fr; gap:1rem; align-items:start;
+  }
+  .suggestion-card:hover { border-color:var(--accent2); }
+  .sug-file { font-family:'Space Mono',monospace; font-size:.75rem; color:var(--accent3); }
+  .sug-issue { font-size:.8rem; color:var(--accent2); font-weight:600; }
+  .sug-fix { font-size:.8rem; color:var(--muted); }
+
+  /* Error */
+  .error-box { background:rgba(250,109,109,.1); border:1px solid rgba(250,109,109,.3); border-radius:10px; padding:1rem 1.5rem; color:#fa6d6d; font-family:'Space Mono',monospace; font-size:.85rem; }
+
+  @media(max-width:640px) {
+    .suggestion-card { grid-template-columns:1fr; }
+    .cards-grid { grid-template-columns:repeat(2,1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="logo">⬡ CodeLens Analytics</div>
+    <h1>AI Code Quality<br>Analyzer</h1>
+    <p class="subtitle">// upload .py files → instant metrics + refactoring insights</p>
+  </header>
+
+  <div class="upload-zone" id="dropZone">
+    <span class="upload-icon">⬡</span>
+    <h3>Drop your Python files here</h3>
+    <p>or click to browse — supports multiple .py files</p>
+    <br>
+    <button class="btn btn-primary" onclick="document.getElementById('fileInput').click()">
+      Choose Files
+    </button>
+    <input type="file" id="fileInput" multiple accept=".py">
+    <div class="file-list" id="fileList"></div>
+  </div>
+
+  <div style="text-align:center; margin-bottom:2rem; display:flex; gap:1rem; justify-content:center; flex-wrap:wrap;">
+    <button class="btn btn-primary" id="analyzeBtn" onclick="analyzeFiles()" style="display:none">
+      ⬡ Analyze Code
+    </button>
+    <button class="btn btn-outline" onclick="loadMock()">
+      Load Demo Data
+    </button>
+  </div>
+
+  <div id="loading">
+    <div class="spinner"></div>
+    <p style="color:var(--muted); font-family:'Space Mono',monospace;">Analyzing code quality...</p>
+  </div>
+
+  <div id="error" style="display:none; margin-bottom:2rem;"></div>
+  <div id="results"></div>
+</div>
+
+<script>
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+let selectedFiles = [];
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('dragover');
+  handleFiles([...e.dataTransfer.files]);
+});
+dropZone.addEventListener('click', e => { if(e.target.tagName !== 'BUTTON') fileInput.click(); });
+fileInput.addEventListener('change', () => handleFiles([...fileInput.files]));
+
+function handleFiles(files) {
+  selectedFiles = files.filter(f => f.name.endsWith('.py'));
+  const list = document.getElementById('fileList');
+  list.innerHTML = selectedFiles.map(f => `<span class="file-tag">📄 ${f.name}</span>`).join('');
+  document.getElementById('analyzeBtn').style.display = selectedFiles.length ? 'inline-flex' : 'none';
+}
+
+async function analyzeFiles() {
+  if (!selectedFiles.length) return;
+  showLoading(true);
+  const form = new FormData();
+  selectedFiles.forEach(f => form.append('files', f));
+  try {
+    const res = await fetch('/analyze', { method:'POST', body:form });
+    const data = await res.json();
+    if (data.error) { showError(data.error); return; }
+    renderResults(data);
+  } catch(e) { showError('Network error: ' + e.message); }
+  finally { showLoading(false); }
+}
+
+function showLoading(on) {
+  document.getElementById('loading').style.display = on ? 'block' : 'none';
+  document.getElementById('results').style.display = 'none';
+  document.getElementById('error').style.display = 'none';
+}
+
+function showError(msg) {
+  const el = document.getElementById('error');
+  el.style.display = 'block';
+  el.innerHTML = `<div class="error-box">⚠ ${msg}</div>`;
+}
+
+function gradeColor(g) { return `var(--${g})`; }
+
+function renderResults(data) {
+  const { summary: s, files, suggestions } = data;
+  const el = document.getElementById('results');
+
+  el.innerHTML = `
+    <div class="section-title">Project Overview</div>
+    <div class="cards-grid">
+      <div class="card accent1"><div class="card-label">Files</div><div class="card-value">${s.files}</div><div class="card-sub">Python files analyzed</div></div>
+      <div class="card accent2"><div class="card-label">LOC</div><div class="card-value">${s.loc.toLocaleString()}</div><div class="card-sub">Physical lines</div></div>
+      <div class="card accent3"><div class="card-label">Comment Density</div><div class="card-value">${s.comment_density}%</div><div class="card-sub">${s.cloc} comment lines</div></div>
+      <div class="card accent4"><div class="card-label">Cyclomatic Complexity</div>
+        <div class="card-value">${s.avg_cc} <span class="grade-badge grade-${s.cc_grade}" style="background:rgba(0,0,0,.3);color:${gradeColor(s.cc_grade)}">${s.cc_grade}</span></div>
+        <div class="card-sub">Max: ${s.max_cc}</div></div>
+      <div class="card accent1"><div class="card-label">Maintainability Index</div>
+        <div class="card-value">${s.avg_mi} <span class="grade-badge grade-${s.mi_grade}" style="background:rgba(0,0,0,.3);color:${gradeColor(s.mi_grade)}">${s.mi_grade}</span></div>
+        <div class="card-sub">0–100 (higher = better)</div></div>
+    </div>
+
+    <div class="section-title">Charts</div>
+    <div class="charts-grid">
+      <div class="chart-card"><h4>Complexity per File</h4><canvas id="ccChart"></canvas></div>
+      <div class="chart-card"><h4>Maintainability per File</h4><canvas id="miChart"></canvas></div>
+    </div>
+
+    <div class="section-title">Per-File Breakdown</div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>File</th><th>LOC</th><th>LLOC</th><th>Comments</th><th>Avg CC</th><th>MI</th><th>CC Grade</th><th>MI Grade</th></tr></thead>
+        <tbody>${files.map(f => f.error ? `<tr><td>${f.file}</td><td colspan="7" style="color:var(--F)">Error: ${f.error}</td></tr>` : `
+          <tr>
+            <td style="color:var(--accent3)">${f.file}</td>
+            <td>${f.loc}</td><td>${f.lloc}</td><td>${f.cloc}</td>
+            <td>${f.avg_cc}</td><td>${f.mi}</td>
+            <td class="grade grade-${f.cc_grade}">${f.cc_grade}</td>
+            <td class="grade grade-${f.mi_grade}">${f.mi_grade}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+
+    ${suggestions.length ? `
+    <div class="section-title">AI Refactoring Suggestions (${suggestions.length})</div>
+    <div class="suggestions-list">
+      ${suggestions.map(s => `
+        <div class="suggestion-card">
+          <div><div class="sug-file">${s.file}</div><div style="color:var(--muted);font-size:.75rem;font-family:'Space Mono',monospace">${s.func}</div></div>
+          <div class="sug-issue">⚠ ${s.issue}</div>
+          <div class="sug-fix">💡 ${s.suggestion}</div>
+        </div>`).join('')}
+    </div>` : ''}
+  `;
+
+  el.style.display = 'block';
+
+  // Charts
+  const labels = files.filter(f=>!f.error).map(f=>f.file.replace('.py',''));
+  const ccData = files.filter(f=>!f.error).map(f=>f.avg_cc);
+  const miData = files.filter(f=>!f.error).map(f=>f.mi);
+  const colors = ['#7c6dfa','#fa6d9a','#6dfabc','#facc15','#fa956d','#6db4fa'];
+
+  new Chart(document.getElementById('ccChart'), {
+    type:'bar', data:{ labels, datasets:[{ data:ccData, backgroundColor:colors, borderRadius:6, borderSkipped:false }]},
+    options:{ plugins:{legend:{display:false}}, scales:{ x:{ticks:{color:'#6b6b8a',font:{family:'Space Mono',size:10}}, grid:{color:'#1a1a26'}}, y:{ticks:{color:'#6b6b8a',font:{family:'Space Mono',size:10}}, grid:{color:'#2a2a3f'}} }, responsive:true }
+  });
+  new Chart(document.getElementById('miChart'), {
+    type:'bar', data:{ labels, datasets:[{ data:miData, backgroundColor:colors, borderRadius:6, borderSkipped:false }]},
+    options:{ plugins:{legend:{display:false}}, scales:{ x:{ticks:{color:'#6b6b8a',font:{family:'Space Mono',size:10}}, grid:{color:'#1a1a26'}}, y:{ticks:{color:'#6b6b8a',font:{family:'Space Mono',size:10}}, grid:{color:'#2a2a3f'}, min:0, max:100 } }, responsive:true }
+  });
+}
+
+function loadMock() {
+  renderResults({
+    summary:{ files:12, loc:1250, lloc:840, cloc:150, blank:260, comment_density:12.0, avg_cc:14.0, max_cc:22, cc_grade:'C', avg_mi:68.0, mi_grade:'B' },
+    files:[
+      {file:'reservation.py',loc:320,lloc:210,cloc:45,avg_cc:18,mi:62.1,cc_grade:'C',mi_grade:'B'},
+      {file:'billing.py',loc:280,lloc:195,cloc:38,avg_cc:15,mi:65.4,cc_grade:'B',mi_grade:'B'},
+      {file:'inventory.py',loc:245,lloc:168,cloc:28,avg_cc:12,mi:70.2,cc_grade:'B',mi_grade:'B'},
+      {file:'auth.py',loc:180,lloc:122,cloc:22,avg_cc:11,mi:73.8,cc_grade:'B',mi_grade:'B'},
+      {file:'room_service.py',loc:225,lloc:145,cloc:17,avg_cc:14,mi:66.9,cc_grade:'B',mi_grade:'B'},
+    ],
+    suggestions:[
+      {file:'reservation.py',func:'process_reservation',issue:'Long Method (87 lines)',suggestion:'Extract Method → split into validate_booking() + confirm_booking()'},
+      {file:'billing.py',func:'calculate_bill',issue:'Long Method (63 lines)',suggestion:'Extract Method → isolate tax_calculation() helper'},
+      {file:'inventory.py',func:'check_availability',issue:'Deep Nesting (4 levels)',suggestion:'Reduce nesting with early-return guard clauses'},
+      {file:'room_service.py',func:'handle_request',issue:'Long Method (55 lines)',suggestion:'Split into parse_request() and dispatch_request()'},
+      {file:'auth.py',func:'authenticate_user',issue:'Deep Nesting (3 levels)',suggestion:'Extract validate_credentials() sub-function'},
+    ]
+  });
+}
+</script>
+</body>
+</html>
